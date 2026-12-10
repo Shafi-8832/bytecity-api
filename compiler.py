@@ -35,19 +35,53 @@ OPERATORS = frozenset(
     }
 )
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+#: The model the spec names comes first; the others are there because an API
+#: key may not be allowed to use it ("no longer available to new users") or a
+#: model may be overloaded during the night.
+DEFAULT_MODELS = (
+    "gemini-2.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash",
+)
 API_BASE = os.environ.get(
     "GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta"
 )
 #: Total wall-clock budget for a compilation, well inside the 8 s per request.
-BUDGET_SECONDS = float(os.environ.get("COMPILE_BUDGET_S", "6.0"))
-MAX_ATTEMPTS = 3  # the first try plus two retries
+BUDGET_SECONDS = float(os.environ.get("COMPILE_BUDGET_S", "6.5"))
+MAX_ATTEMPTS = 3  # the first try plus two retries, per model
+#: Thinking has to be off: with it on, a ruleset takes longer than the 8 s a
+#: request has.
 THINKING_BUDGET = int(os.environ.get("GEMINI_THINKING_BUDGET", "0"))
 MAX_NESTING = 5
 
 
 class CompilationError(Exception):
     """The ruleset could not be turned into rules."""
+
+
+class _Retryable(CompilationError):
+    """A failure worth another attempt inside the budget."""
+
+
+class _Unavailable(CompilationError):
+    """This API key cannot use this model at all."""
+
+
+#: Models this key turned out not to have, and models that reject thinkingConfig.
+_unavailable = set()
+_no_thinking = set()
+
+
+def models():
+    """The models to try, best first, skipping the ones known to be missing."""
+    configured = os.environ.get("GEMINI_MODEL")
+    if configured:
+        chain = [configured] + [m for m in DEFAULT_MODELS if m != configured]
+    else:
+        chain = list(DEFAULT_MODELS)
+    live = [m for m in chain if m not in _unavailable]
+    return live or chain[:1]
 
 
 class Ruleset:
@@ -184,14 +218,14 @@ def _extract_text(body):
     return text.strip()
 
 
-async def _ask_gemini(client, api_key, prompt, deadline):
-    """One attempt.  Returns the parsed JSON object the model produced."""
+async def _ask_gemini(client, api_key, prompt, model, deadline):
+    """One attempt against one model.  Returns the JSON the model produced."""
     generation = {
         "temperature": 0,
         "responseMimeType": "application/json",
         "candidateCount": 1,
     }
-    if THINKING_BUDGET >= 0:
+    if model not in _no_thinking:
         generation["thinkingConfig"] = {"thinkingBudget": THINKING_BUDGET}
 
     remaining = deadline - time.monotonic()
@@ -199,7 +233,7 @@ async def _ask_gemini(client, api_key, prompt, deadline):
         raise CompilationError("out of time before calling the model")
 
     response = await client.post(
-        "%s/models/%s:generateContent" % (API_BASE, MODEL),
+        "%s/models/%s:generateContent" % (API_BASE, model),
         params={"key": api_key},
         json={
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -207,20 +241,24 @@ async def _ask_gemini(client, api_key, prompt, deadline):
         },
         timeout=remaining,
     )
+
+    if response.status_code == 404:
+        raise _Unavailable("%s is not available to this key" % model)
     if response.status_code == 429 or response.status_code >= 500:
-        raise _Retryable("gemini returned %d" % response.status_code)
+        raise _Retryable("%s returned %d" % (model, response.status_code))
+    if response.status_code == 400 and model not in _no_thinking:
+        # Some models reject thinkingConfig outright; try again without it.
+        _no_thinking.add(model)
+        raise _Retryable("%s rejects thinkingConfig" % model)
     if response.status_code != 200:
         raise CompilationError(
-            "gemini returned %d: %s" % (response.status_code, response.text[:400])
+            "%s returned %d: %s" % (model, response.status_code, response.text[:300])
         )
+
     try:
         return json.loads(_extract_text(response.json()))
     except json.JSONDecodeError as exc:
         raise _Retryable("model output was not JSON: %s" % exc)
-
-
-class _Retryable(Exception):
-    """A failure worth another attempt inside the budget."""
 
 
 _client = None
@@ -264,27 +302,58 @@ async def _translate(rules, deadline):
     client = get_client()
     last = None
 
-    for attempt in range(MAX_ATTEMPTS):
-        if time.monotonic() >= deadline:
-            break
-        try:
-            payload = await _ask_gemini(client, api_key, prompt, deadline)
-            return _check_rules(payload, wanted)
-        except _Retryable as exc:
-            last = exc
-            log.warning("compile attempt %d retryable: %s", attempt + 1, exc)
-        except CompilationError as exc:
-            last = exc
-            log.warning("compile attempt %d failed: %s", attempt + 1, exc)
-        except (httpx.HTTPError, asyncio.TimeoutError) as exc:
-            last = exc
-            log.warning("compile attempt %d transport error: %s", attempt + 1, exc)
-        if attempt + 1 < MAX_ATTEMPTS:
-            pause = min(0.3 * (attempt + 1), max(0.0, deadline - time.monotonic()))
+    for model in models():
+        for attempt in range(MAX_ATTEMPTS):
+            if time.monotonic() >= deadline:
+                raise CompilationError("ran out of time: %s" % (last,))
+            try:
+                payload = await _ask_gemini(client, api_key, prompt, model, deadline)
+                return _check_rules(payload, wanted)
+            except _Unavailable as exc:
+                log.warning("%s", exc)
+                _unavailable.add(model)
+                last = exc
+                break
+            except _Retryable as exc:
+                last = exc
+                log.warning("%s attempt %d: %s", model, attempt + 1, exc)
+            except CompilationError as exc:
+                # Temperature is 0, so the same model would answer the same way.
+                last = exc
+                log.warning("%s produced an unusable ruleset: %s", model, exc)
+                break
+            except (httpx.HTTPError, asyncio.TimeoutError) as exc:
+                last = exc
+                log.warning("%s attempt %d transport error: %r", model, attempt + 1, exc)
+            pause = min(0.25 * (attempt + 1), max(0.0, deadline - time.monotonic()))
             if pause > 0:
                 await asyncio.sleep(pause)
 
     raise CompilationError("could not compile the ruleset: %s" % (last,))
+
+
+async def warm_up():
+    """Settle on a usable model before the first night arrives.
+
+    The grader allows 90 s for the first /health, but only 8 s for the
+    SESSION_START that follows, so the dead models are found now.
+    """
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        log.warning("GEMINI_API_KEY is not set: every ruleset will fail to compile")
+        return
+    deadline = time.monotonic() + 45.0
+    client = get_client()
+    for model in models():
+        try:
+            await _ask_gemini(client, api_key, 'Answer {"rules": []}', model, deadline)
+            log.info("rule compiler warmed up on %s", model)
+            return
+        except _Unavailable:
+            _unavailable.add(model)
+        except Exception as exc:
+            log.warning("warm-up of %s failed: %r", model, exc)
+    log.error("no usable Gemini model found during warm-up")
 
 
 async def compile_ruleset(raw, budget=None):

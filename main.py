@@ -36,6 +36,13 @@ async def health():
     return {"status": "ok"}
 
 
+@app.on_event("startup")
+async def _startup():
+    # Find a usable model while the grader is still waiting on /health, so the
+    # first SESSION_START does not spend its 8 s discovering a dead one.
+    asyncio.create_task(compiler.warm_up())
+
+
 @app.on_event("shutdown")
 async def _shutdown():
     await compiler.aclose()
