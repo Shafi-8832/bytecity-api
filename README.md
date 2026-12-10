@@ -15,7 +15,8 @@ seconds.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-export GEMINI_API_KEY=...        # or put it in .env
+export GROQ_API_KEY=...          # the primary rule compiler
+export GEMINI_API_KEY=...        # the fallback; or put both in .env
 ```
 
 ## Run
@@ -36,9 +37,12 @@ curl localhost:8000/health
 ## Test
 
 ```bash
-.venv/bin/python test_core.py      # 123 offline checks, no network, no API key
-.venv/bin/python test_compiler.py  #  35 offline checks on the compiler
-.venv/bin/python test_night0.py    # replays Night 0 against a running service
+.venv/bin/python test_core.py          # 131 offline checks, no network, no API key
+.venv/bin/python test_compiler.py      #  44 offline checks on the compiler
+.venv/bin/python test_nights.py --offline   # 331 checks over three hand-built nights
+.venv/bin/python test_night0.py        # replays Night 0 against a running service
+.venv/bin/python test_nights.py        # replays the three nights against it too
+.venv/bin/python test_nights.py --parallel  # ... all at once, to prove isolation
 ```
 
 `test_night0.py` sends every delivery of `problem/Night_Watch_Night_0.json` in
@@ -70,11 +74,27 @@ idempotency, the ledger and the pipeline, hold capacity, freezes, analyst
 verdicts, rule order, the whole feature table and every operator — without
 spending API calls.
 
-`test_compiler.py` replaces Gemini with an httpx mock transport and checks the
-compiler itself: that a 429 and a 5xx are retried with a growing but short
-backoff, that a model which is down everywhere still gives up inside the
-compile budget (and inside a tighter budget when one is passed), and that the
-caches keep familiar rule texts away from the API.
+`test_nights.py` replays three further nights, in `tests/`, written in the same
+format against the specification and with every expected answer derived by hand;
+`tests/NIGHTS.md` is the derivation, event by event. Between them they stress the
+conventions of Rule Language 1.7 (outcome first, a `not` over a nested `any`,
+lists, `is_missing`, `contains_any` over Bangla and mixed case, a boolean
+compared with the number 1, `neq` and `not_in` on missing facts, a disabled
+rule, one feature of each family), the ledger (holds, captures, releases,
+INTERNAL credits now and on LEGIT, confirmed-fraud payees, hold capacity per
+Dhaka hour, freezes, money arriving into a frozen account) and messy delivery
+(duplicates, out-of-order waves, an event that never arrives and its late copy,
+and one delivery for each 400 and 409). Each night also records what its rule
+texts must compile to, so `--offline` can run it in-process with no API key.
+
+`test_compiler.py` replaces both providers with one httpx mock transport that
+answers Groq's OpenAI-compatible shape and Gemini's shape alike, and checks the
+compiler itself: that Groq is tried before Gemini and a provider with no key is
+skipped, that a 429 moves straight to the next model while a chain with nothing
+left to try backs off between passes, that a model which is down everywhere
+still gives up inside the compile budget (and inside a tighter one when a
+smaller budget is passed), and that the caches keep familiar rule texts away
+from the API.
 
 ## Tech stack
 
@@ -84,8 +104,9 @@ caches keep familiar rule texts away from the API.
 - `asyncio.Lock` plus a wake-up pulse per session for ordering and for the
   ledger. No database: a night is a few hundred events and nothing carries over
   between nights.
-- **Gemini** (`gemini-3.6-flash`, see below) at temperature 0 with JSON output
-  for turning the desk's English into compiled rules.
+- **Groq** (`openai/gpt-oss-120b`) at temperature 0 with JSON output for turning
+  the desk's English into compiled rules, with **Gemini** behind it as a
+  fallback (see below).
 
 ### Layout
 
@@ -99,6 +120,8 @@ caches keep familiar rule texts away from the API.
 | `compiler.py` | the Gemini rule compiler, its two caches and its retries |
 | `prompt.py` | the keyword table, the conventions and the worked example |
 | `eventspec.py`, `errors.py`, `timeutil.py` | event types, error codes, Dhaka time |
+| `nightrunner.py` | replays a night file and grades every field of every answer |
+| `tests/` | three hand-built nights and the derivation of their answers |
 
 ## How it works
 
@@ -136,7 +159,7 @@ inclusive window `[t−W, t]`, whether the current event counts, the filter, and
 whether an empty window gives 0 or nothing at all.
 
 **The compiler.** `SESSION_START` and `RULES_UPDATE` translate their whole
-ruleset in a single Gemini call whose prompt carries the target language, the
+ruleset in a single call whose prompt carries the target language, the
 operator table, the full keyword table, the conventions of Rule Language 1.7 and
 the worked example from 1.7. Compilation starts the moment the request arrives
 rather than when the event takes its turn, so waiting for earlier seqs never
@@ -154,27 +177,52 @@ nothing. A ruleset only sends the model the texts it has never seen, a text
 repeated inside one ruleset is sent once, and several nights starting on the
 same ruleset at the same moment share one call.
 
-**Retries.** A 429 or a 5xx is retried after 0.25 s, then 0.5 s, up to three
-attempts per model, and then the chain moves to the next model. Every attempt
-is checked against a 6-second total compile budget (`COMPILE_BUDGET_S`) and each
-request's own timeout is whatever is left of it, so a Gemini outage costs the
-night one `422` rather than the 8-second limit.
+**Retries.** A failure moves straight to the **next model** rather than retrying
+the same one: a 429 is almost always a tokens-per-minute bucket, and the next
+model has a bucket of its own, so moving on is both faster and likelier to work
+than waiting. Once a whole pass of the chain has failed it is tried again after
+0.25 s, then 0.5 s, up to three passes. Every attempt is checked against a
+6-second total compile budget (`COMPILE_BUDGET_S`) and each request's own
+timeout is whatever is left of it, so a provider outage costs the night one
+`422` rather than the 8-second limit.
 
 Both Night 0 rulesets compile to exactly the JSON printed in Rule Language 1.7,
 in about 2 seconds each.
 
 ## Two things worth knowing
 
-**The model.** The brief names `gemini-2.5-flash`, and it is still first in the
-chain, but this API key is refused it: *"This model models/gemini-2.5-flash is
-no longer available to new users."* So the compiler walks a chain —
-`gemini-2.5-flash`, `gemini-3.6-flash`, `gemini-3-flash-preview`,
-`gemini-3.5-flash` — remembers which models the key cannot use, and settles on
-`gemini-3.6-flash` in practice. A warm-up on startup finds that out while the
-grader is still waiting on `/health`, so the first `SESSION_START` does not
-spend its 8 seconds discovering a dead model. `GEMINI_MODEL` overrides the
-choice. Thinking is switched off: with it on, a ruleset takes longer than the 8
-seconds a request has.
+**The providers and their limits.** Groq is primary: `openai/gpt-oss-120b`,
+then `qwen/qwen3.8-27b`, then `openai/gpt-oss-20b`. Gemini follows —
+`gemini-2.5-flash` (the model the original brief named), `gemini-3.6-flash`,
+`gemini-3-flash-preview`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`. A
+provider with no key is skipped entirely; `GROQ_MODEL` and `GEMINI_MODEL` pin a
+first choice within each.
+
+The chain is long because every free tier is capped, and the caps bite in
+different ways:
+
+- **Groq** allows 1000 requests a day but only **8000 tokens a minute**, and
+  the prompt is about 5000 tokens, so roughly one compile a minute per model.
+  Each model has its own bucket, which is why a 429 moves to the next model
+  instead of waiting.
+- **Gemini** allows only **20 requests a day, per model** — exhausted in a
+  single afternoon of testing, which is what pushed Groq to the front.
+- `gemini-2.5-flash` is refused outright by this key: *"no longer available to
+  new users."* It stays first in the Gemini part of the chain in case the
+  grader's key can use it, and is marked unavailable after one 404.
+- A model that will not turn its reasoning down (`thinkingConfig` on Gemini,
+  `reasoning_effort` on Groq) is retried without that setting and then drops to
+  the back of its chain: thinking costs more than the 8 seconds a request has.
+  A model named explicitly in `GROQ_MODEL` or `GEMINI_MODEL` is never demoted.
+
+A warm-up on startup translates one throwaway rule, so the first
+`SESSION_START` does not spend its 8 seconds discovering a dead model, a
+missing one, or a reasoning setting that is refused.
+
+**Puku is not wired in.** Its only documented surface is a *self-hosted*
+OpenAI-compatible proxy over `puku-agent-sdk`, which expects a local server, and
+no official hosted base URL or model name could be confirmed. Rather than post
+the key to a guessed hostname, it is left out.
 
 **`received_at` and duplicates.** It is left out of the payload comparison that
 decides `PAYLOAD_MISMATCH`. Nothing in the rules or the pipeline reads it, so a
@@ -185,8 +233,12 @@ a mismatch would turn ordinary duplicates into 409s.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | — | required; without it every ruleset fails to compile |
-| `GEMINI_MODEL` | the chain above | force one model |
+| `GROQ_API_KEY` | — | the primary compiler; without any key no ruleset compiles |
+| `GROQ_MODEL` | the chain above | pin Groq's first choice |
+| `GROQ_API_BASE` | `https://api.groq.com/openai/v1` | Groq's OpenAI-compatible base |
+| `GROQ_REASONING_EFFORT` | `low` | how much gpt-oss reasons before answering |
+| `GEMINI_API_KEY` | — | the fallback provider |
+| `GEMINI_MODEL` | the chain above | pin Gemini's first choice |
 | `COMPILE_BUDGET_S` | `6.0` | total wall clock a translation may take, retries included |
 | `REQUEST_BUDGET_S` | `7.2` | the budget a request works to, inside the 8 s limit |
 | `GEMINI_THINKING_BUDGET` | `0` | thinking tokens for the compiler |
@@ -200,9 +252,9 @@ a mismatch would turn ordinary duplicates into 409s.
 - **Claude** for working through the ambiguous parts of the specification — what
   happens when several rules match, which facts belong in the response, how the
   gap timeout interacts with the 8-second limit.
-- **Gemini API** (`gemini-2.5-flash` as specified, `gemini-3.6-flash` in
-  practice) inside the service itself, as the rule compiler: it is what turns
-  the risk desk's English into the compiled rules the engine runs.
+- **Groq** (`openai/gpt-oss-120b`) inside the service itself, as the rule
+  compiler: it is what turns the risk desk's English into the compiled rules the
+  engine runs. The **Gemini API** sits behind it as a fallback.
 
 All customers, accounts, events and texts in this round are synthetic, and Byte
 City Bank is fictional.

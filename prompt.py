@@ -105,14 +105,22 @@ exactly one row and use that row's keyword.
 
 ## Features, computed from the night's history
 
-  f.agents_90m          number of different MFS agents among the MFS cash-outs of the
-                        same account in the 90 minutes before this event
+Each feature's window is "in the N minutes before this event", both ends
+included.  A feature either counts the current event or does not, and that is
+part of its definition, so wording like "counting this one too", "including
+this one" or "this one does not count" belongs to the keyword and is never a
+reason to treat the fact as undefined.  Where nothing below says otherwise, the
+current event does not count.
+
+  f.agents_90m          number of different MFS agents (event.agent_id) who paid out
+                        cash from the same account in the last 90 minutes, counting
+                        this event too
   f.bills_20m           number of bill payments of the same account in the last 20 minutes
   f.card_30m            number of card payments of the same card in the last 30 minutes
   f.card_cnt_5m         number of card payments of the same card in the last 5 minutes
   f.card_count_10m      number of card payments of the same card in the last 10 minutes
   f.card_max_120m       largest amount among the card payments of the same card in the
-                        last 120 minutes
+                        last 120 minutes, counting this event too
   f.card_max_30m        largest amount among the card payments of the same card in the
                         last 30 minutes
   f.card_txn_15m        number of card payments of the same card in the last 15 minutes
@@ -121,7 +129,8 @@ exactly one row and use that row's keyword.
                         last 45 minutes
   f.cashouts_10m        number of MFS cash-outs of the same account in the last 10 minutes
   f.cp_senders_30m      number of different sending accounts among the transfers to the
-                        same payee account in the last 30 minutes
+                        same payee account in the last 30 minutes, counting this
+                        event too
   f.cust_amt_60m        sum of the amounts of the transfers or logins of the same customer
                         in the last 60 minutes
   f.dev_big_60m         number of transfers or MFS cash-outs of the same device whose
@@ -136,9 +145,10 @@ exactly one row and use that row's keyword.
   f.failed_logins_30m   number of failed logins of the same customer in the last 30 minutes
   f.failed_logins_45m   number of failed logins of the same customer in the last 45 minutes
   f.failed_logins_60m   number of failed logins of the same customer in the last 60 minutes
-  f.last_memo           the memo of the latest earlier transfer of the same account
-  f.last_out_memo       the memo of the latest earlier transfer or MFS cash-out of the
+  f.last_memo           the free text (memo) on the latest earlier transfer of the
                         same account
+  f.last_out_memo       the free text (memo) on the latest earlier transfer or MFS
+                        cash-out of the same account
   f.last_reset_method   the method of the latest earlier password reset of the same customer
   f.mins_since_device_change
                         whole minutes since the latest earlier device change of the
@@ -167,6 +177,7 @@ exactly one row and use that row's keyword.
                         card payment or bill payment) of the same account, last 15 minutes
   f.out_sum_30m         the same sum, over the last 30 minutes
   f.out_sum_30m_inc     the same sum over the last 30 minutes, counting this event too
+                        (f.out_sum_30m is the one that does not)
   f.out_sum_60m         the same sum, over the last 60 minutes
   f.out_sum_90m         the same sum, over the last 90 minutes
   f.payers_60m          number of different sending accounts among the transfers to the
@@ -180,11 +191,16 @@ exactly one row and use that row's keyword.
   f.tr_max_60m          largest amount among the transfers of the same account in the
                         last 60 minutes
 
-There are no other facts and no other windows.  If a text mentions something
-this table does not define (a risk score, a count over a window that is not
-listed), keep the phrase's own wording as the fact name anyway: it will be read
-as a missing fact.  Never invent a keyword that only looks like a listed one,
-and never substitute a different window for the one the text names.
+There are no other facts and no other windows.  Read every row before deciding
+that a phrase has no keyword: the desk always says a fact with enough detail
+that exactly one row fits, so a phrase that names what is counted or measured,
+over which events, for which account, card, device, customer or payee, and over
+a window that is listed above, is that row even when the words differ.  Only
+when the table really has nothing (a risk score, a count over a window that is
+not listed, a different event type) keep the phrase's own wording as the fact
+name: it will then be read as a missing fact.  Never invent a keyword that only
+looks like a listed one, and never substitute a different window for the one the
+text names.
 """
 
 CONVENTIONS = """\

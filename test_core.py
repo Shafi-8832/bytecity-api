@@ -47,7 +47,14 @@ def same(label, got, want):
     )
 
 
+#: A rule whose text is this cannot be compiled, so the 422 path can be tested.
+UNCOMPILABLE = "<<cannot be compiled>>"
+
+
 async def stub_compile(raw, budget=None):
+    for rule in raw.get("rules", []):
+        if rule.get("enabled") is True and rule.get("text") == UNCOMPILABLE:
+            raise compiler.CompilationError("the desk was speaking in riddles")
     rules = []
     for rule in raw.get("rules", []):
         if rule.get("enabled") is not True:
@@ -339,6 +346,14 @@ async def test_pipeline(client):
           == ("APPROVE", ["HOLD_CAPACITY_EXCEEDED"], ["R-H"]), body)
     same("a capacity APPROVE debits", body["balance_after"], 30000)
 
+    # Whether a downgraded HOLD used a slot cannot be seen from outside, because
+    # capacity never comes back inside an hour, so check the counter itself.
+    from datetime import date
+
+    hour = (date(2026, 12, 10), 22)
+    same("only the final HOLD used a slot",
+         session_module._sessions["S-D"].hold_counts.get(hour), 1)
+
     status, body = await post(client, transfer("S-D", 4, 40000, "2026-12-10T22:04:00+06:00"))
     check("funds are checked before the rules",
           (body["decision"], body["reason_codes"], body["matched_rules"], body["actions"])
@@ -503,6 +518,71 @@ async def test_rule_order(client):
     check("the default is used when nothing matches",
           (body["decision"], body["reason_codes"], body["matched_rules"])
           == ("HOLD", ["CARD_TESTING"], []), body)
+
+
+async def test_compilation_failure(client):
+    """Rule Language 1.8: a 422 takes its seq's turn, and a duplicate repeats it."""
+    COMPILED.clear()
+    COMPILED["R-H"] = {
+        "id": "R-H",
+        "when": {"fact": "event.memo", "op": "contains_any", "value": ["urgent"]},
+        "then": {"decision": "HOLD", "reason": "SOCIAL_ENGINEERING_SCAM", "freeze": False},
+        "stop": True,
+    }
+    live = {
+        "version": "V",
+        "default": {"decision": "APPROVE", "reason": "NONE"},
+        "rules": [{"id": "R-H", "priority": 10, "enabled": True, "text": "y"}],
+    }
+    await post(client, session_start("S-J", capacity=9, rules=live))
+    _, body = await post(
+        client, transfer("S-J", 2, 1000, "2026-12-10T22:02:00+06:00", memo="urgent")
+    )
+    same("the ruleset from SESSION_START is live", body["matched_rules"], ["R-H"])
+
+    broken = {
+        "session_id": "S-J",
+        "seq": 3,
+        "type": "RULES_UPDATE",
+        "ts": "2026-12-10T22:03:00+06:00",
+        "received_at": "2026-12-10T22:03:00+06:00",
+        "rules": {
+            "version": "V-bad",
+            "default": {"decision": "APPROVE", "reason": "NONE"},
+            "rules": [{"id": "R-X", "priority": 10, "enabled": True,
+                       "text": UNCOMPILABLE}],
+        },
+    }
+    same("a ruleset that cannot be translated", await post(client, broken),
+         (422, {"error": "COMPILATION_FAILED"}))
+    same("and a duplicate of it gets the same 422", await post(client, broken),
+         (422, {"error": "COMPILATION_FAILED"}))
+
+    # seq 4 is answered at once, which only happens if seq 3 took its turn.
+    _, body = await post(
+        client, transfer("S-J", 4, 1000, "2026-12-10T22:04:00+06:00", memo="urgent")
+    )
+    check("after a failed RULES_UPDATE the previous ruleset stays in force",
+          (body["decision"], body["matched_rules"]) == ("HOLD", ["R-H"]), body)
+
+    # A SESSION_START that cannot be compiled: the night exists with its config
+    # and accounts, but with no rules, so every event takes the default.
+    failing = session_start("S-K", capacity=9, rules={
+        "version": "V-bad",
+        "default": {"decision": "HOLD", "reason": "CARD_TESTING"},
+        "rules": [{"id": "R-X", "priority": 10, "enabled": True, "text": UNCOMPILABLE}],
+    })
+    same("a SESSION_START that cannot be translated", await post(client, failing),
+         (422, {"error": "COMPILATION_FAILED"}))
+    same("and a duplicate of that", await post(client, failing),
+         (422, {"error": "COMPILATION_FAILED"}))
+    status, body = await post(
+        client, transfer("S-K", 2, 1000, "2026-12-10T22:02:00+06:00")
+    )
+    check("the night runs on with its accounts and the ruleset's default",
+          (status, body["decision"], body["reason_codes"], body["matched_rules"],
+           body["balance_after"], body["facts"])
+          == (200, "HOLD", ["CARD_TESTING"], [], 99000, {}), body)
 
 
 async def test_non_money(client):
@@ -763,6 +843,7 @@ async def run_http_tests():
         await test_concurrency(client)
         await test_pipeline(client)
         await test_rule_order(client)
+        await test_compilation_failure(client)
         await test_non_money(client)
         await test_isolation(client)
 

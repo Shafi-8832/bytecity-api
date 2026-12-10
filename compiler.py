@@ -35,18 +35,35 @@ OPERATORS = frozenset(
     }
 )
 
-#: The model the spec names comes first; the others are there because an API
-#: key may not be allowed to use it ("no longer available to new users") or a
-#: model may be overloaded during the night.
-DEFAULT_MODELS = (
+#: Groq is the primary provider: an OpenAI-compatible API, fast enough that a
+#: whole ruleset is translated in about a second.
+GROQ_BASE = os.environ.get("GROQ_API_BASE", "https://api.groq.com/openai/v1")
+GROQ_MODELS = (
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+)
+#: gpt-oss reasons before answering; "low" keeps a ruleset inside the budget.
+GROQ_REASONING_EFFORT = os.environ.get("GROQ_REASONING_EFFORT", "low")
+
+#: Gemini is the fallback.  The model the spec names comes first; the others
+#: are there because an API key may not be allowed to use it ("no longer
+#: available to new users"), because a model may be overloaded during the
+#: night, and because the free tier allows only 20 generateContent requests
+#: per day *per model*, so each extra one is another day's worth of headroom.
+GEMINI_MODELS = (
     "gemini-2.5-flash",
     "gemini-3.6-flash",
     "gemini-3-flash-preview",
     "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
 )
-API_BASE = os.environ.get(
+GEMINI_BASE = os.environ.get(
     "GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta"
 )
+#: Kept under its old name so GEMINI_MODEL still pins a Gemini model.
+DEFAULT_MODELS = GEMINI_MODELS
+
 #: Total wall-clock budget for a compilation, well inside the 8 s per request.
 BUDGET_SECONDS = float(os.environ.get("COMPILE_BUDGET_S", "6.0"))
 MAX_ATTEMPTS = 3  # the first try plus two retries, per model
@@ -70,20 +87,55 @@ class _Unavailable(CompilationError):
     """This API key cannot use this model at all."""
 
 
-#: Models this key turned out not to have, and models that reject thinkingConfig.
+#: Models a key turned out not to have, and models that reject the knob that
+#: turns their reasoning down.  Both are keyed by (provider, model).
 _unavailable = set()
 _no_thinking = set()
 
+PROVIDERS = ("groq", "gemini")
+
+
+def api_key(provider):
+    return os.environ.get("GROQ_API_KEY" if provider == "groq" else "GEMINI_API_KEY")
+
+
+def _chain_for(provider):
+    """The models to try for one provider, best first."""
+    if provider == "groq":
+        configured, catalogue = os.environ.get("GROQ_MODEL"), GROQ_MODELS
+    else:
+        configured, catalogue = os.environ.get("GEMINI_MODEL"), GEMINI_MODELS
+
+    rest = [model for model in catalogue if model != configured]
+    live = [model for model in rest if (provider, model) not in _unavailable]
+    # A model that will not turn its reasoning down is too slow for the 8 s a
+    # request has, so it drops to the back as a reserve rather than a choice.
+    chain = [model for model in live if (provider, model) not in _no_thinking]
+    chain += [model for model in live if (provider, model) in _no_thinking]
+    if configured:
+        chain = [configured] + chain
+    return chain
+
+
+def providers():
+    """Every (provider, model) to try, in order: Groq first, Gemini after.
+
+    A provider with no key is skipped entirely.
+    """
+    chain = []
+    for provider in PROVIDERS:
+        if not api_key(provider):
+            continue
+        chain += [(provider, model) for model in _chain_for(provider)]
+    if chain:
+        return chain
+    # No key at all: name one anyway so the failure says something useful.
+    return [("groq", GROQ_MODELS[0])]
+
 
 def models():
-    """The models to try, best first, skipping the ones known to be missing."""
-    configured = os.environ.get("GEMINI_MODEL")
-    if configured:
-        chain = [configured] + [m for m in DEFAULT_MODELS if m != configured]
-    else:
-        chain = list(DEFAULT_MODELS)
-    live = [m for m in chain if m not in _unavailable]
-    return live or chain[:1]
+    """The model names that would be tried, for logs and tests."""
+    return ["%s/%s" % pair for pair in providers()]
 
 
 class Ruleset:
@@ -113,11 +165,6 @@ def empty_ruleset(raw):
         default.get("reason", "NONE"),
         [],
     )
-
-
-# --------------------------------------------------------------------------
-# Validating what the model gave back
-# --------------------------------------------------------------------------
 
 
 def _check_condition(condition, depth=1):
@@ -205,14 +252,9 @@ def _check_rules(payload, wanted):
 # --------------------------------------------------------------------------
 
 
-def _extract_text(body):
-    candidates = body.get("candidates") or []
-    if not candidates:
-        raise CompilationError("no candidate in the response")
-    parts = ((candidates[0].get("content") or {}).get("parts")) or []
-    text = "".join(part.get("text", "") for part in parts).strip()
-    if not text:
-        raise CompilationError("empty candidate")
+def _unfence(text):
+    """Strip a markdown fence, which a model sometimes adds anyway."""
+    text = text.strip()
     if text.startswith("```"):
         text = text.split("\n", 1)[-1]
         if text.rstrip().endswith("```"):
@@ -220,47 +262,100 @@ def _extract_text(body):
     return text.strip()
 
 
-async def _ask_gemini(client, api_key, prompt, model, deadline):
-    """One attempt against one model.  Returns the JSON the model produced."""
+def _check_status(response, provider, model):
+    """Turn an HTTP status into the right kind of failure."""
+    status = response.status_code
+    if status == 200:
+        return
+    if status in (401, 403):
+        raise _Unavailable("%s rejected the key for %s" % (provider, model))
+    if status == 404:
+        raise _Unavailable("%s has no model %s for this key" % (provider, model))
+    if status == 429 or status >= 500:
+        raise _Retryable("%s/%s returned %d" % (provider, model, status))
+    if status == 400 and (provider, model) not in _no_thinking:
+        # Some models reject the knob that turns their reasoning down; try
+        # again without it.
+        _no_thinking.add((provider, model))
+        raise _Retryable("%s/%s rejects the reasoning setting" % (provider, model))
+    raise CompilationError(
+        "%s/%s returned %d: %s" % (provider, model, status, response.text[:300])
+    )
+
+
+async def _ask_groq(client, key, prompt, model, remaining):
+    payload = {
+        "model": model,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if ("groq", model) not in _no_thinking:
+        payload["reasoning_effort"] = GROQ_REASONING_EFFORT
+
+    response = await client.post(
+        GROQ_BASE + "/chat/completions",
+        headers={"Authorization": "Bearer %s" % key},
+        json=payload,
+        timeout=remaining,
+    )
+    _check_status(response, "groq", model)
+
+    choices = response.json().get("choices") or []
+    if not choices:
+        raise _Retryable("groq/%s answered with no choices" % model)
+    text = _unfence((choices[0].get("message") or {}).get("content") or "")
+    if not text:
+        raise _Retryable("groq/%s answered with an empty message" % model)
+    return text
+
+
+async def _ask_gemini(client, key, prompt, model, remaining):
     generation = {
         "temperature": 0,
         "responseMimeType": "application/json",
         "candidateCount": 1,
     }
-    if model not in _no_thinking:
+    if ("gemini", model) not in _no_thinking:
         generation["thinkingConfig"] = {"thinkingBudget": THINKING_BUDGET}
 
-    remaining = deadline - time.monotonic()
-    if remaining <= 0.2:
-        raise CompilationError("out of time before calling the model")
-
     response = await client.post(
-        "%s/models/%s:generateContent" % (API_BASE, model),
-        params={"key": api_key},
+        "%s/models/%s:generateContent" % (GEMINI_BASE, model),
+        params={"key": key},
         json={
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": generation,
         },
         timeout=remaining,
     )
+    _check_status(response, "gemini", model)
 
-    if response.status_code == 404:
-        raise _Unavailable("%s is not available to this key" % model)
-    if response.status_code == 429 or response.status_code >= 500:
-        raise _Retryable("%s returned %d" % (model, response.status_code))
-    if response.status_code == 400 and model not in _no_thinking:
-        # Some models reject thinkingConfig outright; try again without it.
-        _no_thinking.add(model)
-        raise _Retryable("%s rejects thinkingConfig" % model)
-    if response.status_code != 200:
-        raise CompilationError(
-            "%s returned %d: %s" % (model, response.status_code, response.text[:300])
-        )
+    candidates = response.json().get("candidates") or []
+    if not candidates:
+        raise _Retryable("gemini/%s answered with no candidate" % model)
+    parts = ((candidates[0].get("content") or {}).get("parts")) or []
+    text = _unfence("".join(part.get("text", "") for part in parts))
+    if not text:
+        raise _Retryable("gemini/%s answered with an empty candidate" % model)
+    return text
 
+
+async def _ask(client, provider, model, prompt, deadline):
+    """One attempt against one model.  Returns the JSON the model produced."""
+    key = api_key(provider)
+    if not key:
+        raise _Unavailable("no API key for %s" % provider)
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0.2:
+        raise CompilationError("out of time before calling the model")
+
+    caller = _ask_groq if provider == "groq" else _ask_gemini
+    text = await caller(client, key, prompt, model, remaining)
     try:
-        return json.loads(_extract_text(response.json()))
+        return json.loads(text)
     except json.JSONDecodeError as exc:
-        raise _Retryable("model output was not JSON: %s" % exc)
+        raise _Retryable("%s/%s did not answer with JSON: %s" % (provider, model, exc))
 
 
 _client = None
@@ -310,46 +405,54 @@ def _text_key(text):
 
 
 async def _translate(rules, deadline):
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise CompilationError("GEMINI_API_KEY is not set")
+    """Translate a set of rules, walking the chain in rounds.
 
+    A failure moves straight to the next model rather than retrying the same
+    one: a 429 is usually a token-per-minute bucket, and the next model has a
+    bucket of its own, so moving on is both faster and more likely to work than
+    waiting.  Once a whole pass has failed, the chain is tried again after a
+    short backoff, for as long as the budget lasts.
+    """
     wanted = [rule["id"] for rule in rules]
     prompt = build_prompt(rules)
     client = get_client()
     last = None
 
-    for model in models():
-        for attempt in range(MAX_ATTEMPTS):
+    if not any(api_key(provider) for provider in PROVIDERS):
+        raise CompilationError("no GROQ_API_KEY and no GEMINI_API_KEY")
+
+    for round_index in range(MAX_ATTEMPTS):
+        for provider, model in providers():
             if time.monotonic() >= deadline:
                 raise CompilationError("ran out of time: %s" % (last,))
             try:
-                payload = await _ask_gemini(client, api_key, prompt, model, deadline)
+                payload = await _ask(client, provider, model, prompt, deadline)
                 return _check_rules(payload, wanted)
             except _Unavailable as exc:
                 log.warning("%s", exc)
-                _unavailable.add(model)
+                _unavailable.add((provider, model))
                 last = exc
-                break
             except _Retryable as exc:
                 last = exc
-                log.warning("%s attempt %d: %s", model, attempt + 1, exc)
+                log.warning("%s/%s: %s", provider, model, exc)
             except CompilationError as exc:
-                # Temperature is 0, so the same model would answer the same way.
+                # Temperature is 0, so this model would answer the same way.
                 last = exc
-                log.warning("%s produced an unusable ruleset: %s", model, exc)
-                break
+                log.warning("%s/%s produced an unusable ruleset: %s",
+                            provider, model, exc)
             except (httpx.HTTPError, asyncio.TimeoutError) as exc:
                 last = exc
-                log.warning("%s attempt %d transport error: %r", model, attempt + 1, exc)
-            if attempt + 1 >= MAX_ATTEMPTS:
-                break
-            pause = min(
-                BACKOFF_SECONDS * (attempt + 1),
-                max(0.0, deadline - time.monotonic()),
-            )
-            if pause > 0:
-                await asyncio.sleep(pause)
+                log.warning("%s/%s transport error: %r", provider, model, exc)
+
+        if round_index + 1 >= MAX_ATTEMPTS:
+            break
+        pause = min(
+            BACKOFF_SECONDS * (round_index + 1),
+            max(0.0, deadline - time.monotonic()),
+        )
+        if pause <= 0:
+            break
+        await asyncio.sleep(pause)
 
     raise CompilationError("could not compile the ruleset: %s" % (last,))
 
@@ -358,24 +461,27 @@ async def warm_up():
     """Settle on a usable model before the first night arrives.
 
     The grader allows 90 s for the first /health, but only 8 s for the
-    SESSION_START that follows, so the dead models are found now.
+    SESSION_START that follows, so this walks the real translation path once:
+    it finds the models this key cannot use, the ones that reject
+    thinkingConfig, and the first one that actually answers.
     """
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        log.warning("GEMINI_API_KEY is not set: every ruleset will fail to compile")
+    if not any(api_key(provider) for provider in PROVIDERS):
+        log.warning("no GROQ_API_KEY and no GEMINI_API_KEY: every ruleset will "
+                    "fail to compile")
         return
-    deadline = time.monotonic() + 45.0
-    client = get_client()
-    for model in models():
-        try:
-            await _ask_gemini(client, api_key, 'Answer {"rules": []}', model, deadline)
-            log.info("rule compiler warmed up on %s", model)
-            return
-        except _Unavailable:
-            _unavailable.add(model)
-        except Exception as exc:
-            log.warning("warm-up of %s failed: %r", model, exc)
-    log.error("no usable Gemini model found during warm-up")
+    warm = [{
+        "id": "WARM-UP",
+        "text": "If the amount is 1 Taka or more, approve it with no fraud reason "
+                "and keep checking the rest.",
+    }]
+    try:
+        await _translate(warm, time.monotonic() + 45.0)
+    except CompilationError as exc:
+        log.error("no usable Gemini model found during warm-up: %s", exc)
+        return
+    live = models()
+    log.info("rule compiler warmed up; first model to try is %s",
+             live[0] if live else "none")
 
 
 async def _compile_pending(pending, deadline):
