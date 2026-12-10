@@ -1,0 +1,772 @@
+{
+  "night": "P-B2",
+  "path": "main",
+  "waves": [],
+  "saved_reference": null,
+  "saved_if_answered": null,
+  "night_taka": null,
+  "notes": "The ledger: holds reserving, captures, releases, INTERNAL credits now and on LEGIT, confirmed-fraud payees, hold capacity per Dhaka hour, freezes, and money coming into a frozen account.",
+  "compiled": {
+    "R-B-FRAUD": {
+      "when": {
+        "fact": "counterparty.confirmed_fraud",
+        "op": "eq",
+        "value": true
+      },
+      "then": {
+        "decision": "DECLINE",
+        "reason": "MULE_ACTIVITY",
+        "freeze": true
+      },
+      "stop": true
+    },
+    "R-B-HOLD": {
+      "when": {
+        "fact": "event.amount",
+        "op": "gte",
+        "value": 10000
+      },
+      "then": {
+        "decision": "HOLD",
+        "reason": "MULE_ACTIVITY",
+        "freeze": false
+      },
+      "stop": true
+    }
+  },
+  "deliveries": [
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 1,
+        "type": "SESSION_START",
+        "ts": "2026-12-10T22:00:00+06:00",
+        "received_at": "2026-12-10T22:00:00+06:00",
+        "config": {
+          "night_start": "2026-12-10T22:00:00+06:00",
+          "night_end": "2026-12-11T04:00:00+06:00",
+          "hold_capacity_per_hour": 1,
+          "gap_timeout_ms": 1500,
+          "accounts": [
+            {
+              "account_id": "A-301",
+              "customer_id": "C-301",
+              "balance": 100000
+            },
+            {
+              "account_id": "A-302",
+              "customer_id": "C-302",
+              "balance": 20000
+            },
+            {
+              "account_id": "A-303",
+              "customer_id": "C-303",
+              "balance": 0
+            }
+          ],
+          "rules": {
+            "version": "RB-1",
+            "default": {
+              "decision": "APPROVE",
+              "reason": "NONE"
+            },
+            "rules": [
+              {
+                "id": "R-B-FRAUD",
+                "priority": 5,
+                "enabled": true,
+                "text": "If the payee has been confirmed as a fraudster by the bank's analysts, decline it as mule activity, freeze the account, and don't check any further rules."
+              },
+              {
+                "id": "R-B-HOLD",
+                "priority": 10,
+                "enabled": true,
+                "text": "If the amount is 10000 Taka or more, hold it for the analysts as mule activity, and don't check any further rules."
+              }
+            ]
+          }
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 2,
+        "type": "LOGIN",
+        "ts": "2026-12-10T22:02:00+06:00",
+        "received_at": "2026-12-10T22:02:00+06:00",
+        "customer": {
+          "id": "C-301",
+          "segment": "SALARIED",
+          "age_band": "26-35",
+          "account_age_days": 500,
+          "last_active_days": 3,
+          "avg_monthly_out": 50000,
+          "home_geo": "Dhaka"
+        },
+        "device_id": "D-1",
+        "geo": "Dhaka",
+        "success": true
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 3,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-301",
+          "segment": "SALARIED",
+          "age_band": "26-35",
+          "account_age_days": 500,
+          "last_active_days": 3,
+          "avg_monthly_out": 50000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-301",
+        "amount": 25000,
+        "rail": "INTERNAL",
+        "device_id": "D-1",
+        "geo": "Dhaka",
+        "counterparty": {
+          "account_id": "A-302",
+          "bank": "Byte City Bank",
+          "name": "Hasan",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "HOLD",
+        "reason_codes": [
+          "MULE_ACTIVITY"
+        ],
+        "matched_rules": [
+          "R-B-HOLD"
+        ],
+        "actions": [],
+        "balance_after": 75000,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": false
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 4,
+        "type": "BILL_PAY",
+        "ts": "2026-12-10T22:06:00+06:00",
+        "received_at": "2026-12-10T22:06:00+06:00",
+        "customer": {
+          "id": "C-302",
+          "segment": "GENERAL",
+          "age_band": "36-45",
+          "account_age_days": 700,
+          "last_active_days": 5,
+          "avg_monthly_out": 30000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-302",
+        "amount": 1000,
+        "biller_category": "WATER"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 19000,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": null
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 5,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:08:00+06:00",
+        "received_at": "2026-12-10T22:08:00+06:00",
+        "customer": {
+          "id": "C-301",
+          "segment": "SALARIED",
+          "age_band": "26-35",
+          "account_age_days": 500,
+          "last_active_days": 3,
+          "avg_monthly_out": 50000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-301",
+        "amount": 15000,
+        "rail": "NPSB",
+        "device_id": "D-1",
+        "geo": "Dhaka",
+        "counterparty": {
+          "account_id": "X-901",
+          "bank": "City Bank",
+          "name": "Jamil",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "HOLD_CAPACITY_EXCEEDED"
+        ],
+        "matched_rules": [
+          "R-B-HOLD"
+        ],
+        "actions": [],
+        "balance_after": 60000,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": false
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 6,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:09:00+06:00",
+        "received_at": "2026-12-10T22:09:00+06:00",
+        "customer": {
+          "id": "C-301",
+          "segment": "SALARIED",
+          "age_band": "26-35",
+          "account_age_days": 500,
+          "last_active_days": 3,
+          "avg_monthly_out": 50000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-301",
+        "amount": 3000,
+        "rail": "INTERNAL",
+        "device_id": "D-1",
+        "geo": "Dhaka",
+        "counterparty": {
+          "account_id": "A-303",
+          "bank": "Byte City Bank",
+          "name": "Shuvo",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 57000,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": false
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 7,
+        "type": "ANALYST_VERDICT",
+        "ts": "2026-12-10T22:10:00+06:00",
+        "received_at": "2026-12-10T22:10:00+06:00",
+        "ref_seq": 3,
+        "verdict": "LEGIT"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 8,
+        "type": "SALARY_CREDIT",
+        "ts": "2026-12-10T22:12:00+06:00",
+        "received_at": "2026-12-10T22:12:00+06:00",
+        "customer": {
+          "id": "C-302",
+          "segment": "GENERAL",
+          "age_band": "36-45",
+          "account_age_days": 700,
+          "last_active_days": 5,
+          "avg_monthly_out": 30000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-302",
+        "amount": 5000,
+        "source": "Padma Textiles"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 49000,
+        "explanation": ""
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 9,
+        "type": "BILL_PAY",
+        "ts": "2026-12-10T22:13:00+06:00",
+        "received_at": "2026-12-10T22:13:00+06:00",
+        "customer": {
+          "id": "C-303",
+          "segment": "STUDENT",
+          "age_band": "18-25",
+          "account_age_days": 200,
+          "last_active_days": 10,
+          "avg_monthly_out": 5000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-303",
+        "amount": 2900,
+        "biller_category": "ELECTRICITY"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 100,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": null
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 10,
+        "type": "ANALYST_VERDICT",
+        "ts": "2026-12-10T22:14:00+06:00",
+        "received_at": "2026-12-10T22:14:00+06:00",
+        "ref_seq": 3,
+        "verdict": "FRAUD"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 11,
+        "type": "ANALYST_VERDICT",
+        "ts": "2026-12-10T22:16:00+06:00",
+        "received_at": "2026-12-10T22:16:00+06:00",
+        "ref_seq": 5,
+        "verdict": "FRAUD"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 12,
+        "type": "ANALYST_VERDICT",
+        "ts": "2026-12-10T22:18:00+06:00",
+        "received_at": "2026-12-10T22:18:00+06:00",
+        "ref_seq": 2,
+        "verdict": "FRAUD"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 13,
+        "type": "ANALYST_VERDICT",
+        "ts": "2026-12-10T22:20:00+06:00",
+        "received_at": "2026-12-10T22:20:00+06:00",
+        "ref_seq": 50,
+        "verdict": "LEGIT"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 14,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:22:00+06:00",
+        "received_at": "2026-12-10T22:22:00+06:00",
+        "customer": {
+          "id": "C-302",
+          "segment": "GENERAL",
+          "age_band": "36-45",
+          "account_age_days": 700,
+          "last_active_days": 5,
+          "avg_monthly_out": 30000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-302",
+        "amount": 1000,
+        "rail": "NPSB",
+        "device_id": "D-2",
+        "geo": "Dhaka",
+        "counterparty": {
+          "account_id": "X-901",
+          "bank": "City Bank",
+          "name": "Jamil",
+          "first_seen": "2026-06-01"
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "DECLINE",
+        "reason_codes": [
+          "MULE_ACTIVITY"
+        ],
+        "matched_rules": [
+          "R-B-FRAUD"
+        ],
+        "actions": [
+          {
+            "type": "FREEZE",
+            "account_id": "A-302"
+          }
+        ],
+        "balance_after": 49000,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": true
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 15,
+        "type": "REMITTANCE_IN",
+        "ts": "2026-12-10T22:24:00+06:00",
+        "received_at": "2026-12-10T22:24:00+06:00",
+        "customer": {
+          "id": "C-302",
+          "segment": "GENERAL",
+          "age_band": "36-45",
+          "account_age_days": 700,
+          "last_active_days": 5,
+          "avg_monthly_out": 30000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-302",
+        "amount": 7000,
+        "source_country": "AE"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 56000,
+        "explanation": ""
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 16,
+        "type": "BILL_PAY",
+        "ts": "2026-12-10T22:26:00+06:00",
+        "received_at": "2026-12-10T22:26:00+06:00",
+        "customer": {
+          "id": "C-302",
+          "segment": "GENERAL",
+          "age_band": "36-45",
+          "account_age_days": 700,
+          "last_active_days": 5,
+          "avg_monthly_out": 30000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-302",
+        "amount": 500,
+        "biller_category": "GAS"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "DECLINE",
+        "reason_codes": [
+          "ACCOUNT_FROZEN"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 56000,
+        "explanation": ""
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 17,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T23:05:00+06:00",
+        "received_at": "2026-12-10T23:05:00+06:00",
+        "customer": {
+          "id": "C-301",
+          "segment": "SALARIED",
+          "age_band": "26-35",
+          "account_age_days": 500,
+          "last_active_days": 3,
+          "avg_monthly_out": 50000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-301",
+        "amount": 12000,
+        "rail": "NPSB",
+        "device_id": "D-1",
+        "geo": "Dhaka",
+        "counterparty": {
+          "account_id": "X-902",
+          "bank": "Brac Bank",
+          "name": "Nadia",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "HOLD",
+        "reason_codes": [
+          "MULE_ACTIVITY"
+        ],
+        "matched_rules": [
+          "R-B-HOLD"
+        ],
+        "actions": [],
+        "balance_after": 45000,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": false
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 18,
+        "type": "MFS_CASHOUT",
+        "ts": "2026-12-10T23:10:00+06:00",
+        "received_at": "2026-12-10T23:10:00+06:00",
+        "customer": {
+          "id": "C-301",
+          "segment": "SALARIED",
+          "age_band": "26-35",
+          "account_age_days": 500,
+          "last_active_days": 3,
+          "avg_monthly_out": 50000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-301",
+        "amount": 10000,
+        "agent_id": "AG-9",
+        "geo": "Dhaka"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "HOLD_CAPACITY_EXCEEDED"
+        ],
+        "matched_rules": [
+          "R-B-HOLD"
+        ],
+        "actions": [],
+        "balance_after": 35000,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": null
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 19,
+        "type": "ANALYST_VERDICT",
+        "ts": "2026-12-10T23:12:00+06:00",
+        "received_at": "2026-12-10T23:12:00+06:00",
+        "ref_seq": 17,
+        "verdict": "FRAUD"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 20,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T23:14:00+06:00",
+        "received_at": "2026-12-10T23:14:00+06:00",
+        "customer": {
+          "id": "C-301",
+          "segment": "SALARIED",
+          "age_band": "26-35",
+          "account_age_days": 500,
+          "last_active_days": 3,
+          "avg_monthly_out": 50000,
+          "home_geo": "Dhaka"
+        },
+        "account_id": "A-301",
+        "amount": 1000,
+        "rail": "NPSB",
+        "device_id": "D-1",
+        "geo": "Dhaka",
+        "counterparty": {
+          "account_id": "X-902",
+          "bank": "Brac Bank",
+          "name": "Nadia",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "DECLINE",
+        "reason_codes": [
+          "MULE_ACTIVITY"
+        ],
+        "matched_rules": [
+          "R-B-FRAUD"
+        ],
+        "actions": [
+          {
+            "type": "FREEZE",
+            "account_id": "A-301"
+          }
+        ],
+        "balance_after": 47000,
+        "explanation": "",
+        "facts": {
+          "counterparty.confirmed_fraud": true
+        }
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-B2",
+        "seq": 21,
+        "type": "SESSION_END",
+        "ts": "2026-12-10T23:16:00+06:00",
+        "received_at": "2026-12-10T23:16:00+06:00"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    }
+  ]
+}

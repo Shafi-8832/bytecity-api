@@ -1,0 +1,643 @@
+{
+  "night": "P-C3",
+  "path": "main",
+  "waves": [
+    {
+      "kind": "ooo",
+      "order": [
+        4,
+        3
+      ]
+    }
+  ],
+  "saved_reference": null,
+  "saved_if_answered": null,
+  "night_taka": null,
+  "notes": "Messy delivery: duplicates, an out-of-order wave, an event that never arrives and its late copy, and one delivery for each 400 and 409.",
+  "compiled": {},
+  "deliveries": [
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "LOGIN",
+        "ts": "2026-12-10T22:01:00+06:00",
+        "received_at": "2026-12-10T22:01:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "device_id": "D-c",
+        "geo": "Sylhet",
+        "success": false
+      },
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "UNKNOWN_SESSION"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3-never-started",
+        "seq": 1,
+        "type": "SESSION_END",
+        "ts": "2026-12-10T22:01:00+06:00",
+        "received_at": "2026-12-10T22:01:00+06:00"
+      },
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "UNKNOWN_SESSION"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 1,
+        "type": "SESSION_START",
+        "ts": "2026-12-10T22:00:00+06:00",
+        "received_at": "2026-12-10T22:00:00+06:00",
+        "config": {
+          "night_start": "2026-12-10T22:00:00+06:00",
+          "night_end": "2026-12-11T04:00:00+06:00",
+          "hold_capacity_per_hour": 2,
+          "gap_timeout_ms": 1500,
+          "accounts": [
+            {
+              "account_id": "A-401",
+              "customer_id": "C-401",
+              "balance": 50000
+            }
+          ],
+          "rules": {
+            "version": "RC-1",
+            "default": {
+              "decision": "APPROVE",
+              "reason": "NONE"
+            },
+            "rules": []
+          }
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    },
+    {
+      "raw_body": "{\"session_id\": \"S-C3\", \"seq\": 2,",
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "MALFORMED_JSON"
+      }
+    },
+    {
+      "raw_body": "\"just a string\"",
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "MALFORMED_JSON"
+      }
+    },
+    {
+      "raw_body": "",
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "MALFORMED_JSON"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "WITHDRAWAL",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 100
+      },
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "UNKNOWN_TYPE"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "rail": "NPSB",
+        "device_id": "D-c",
+        "geo": "Sylhet",
+        "counterparty": {
+          "account_id": "X-501",
+          "bank": "City Bank",
+          "name": "Store",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "MISSING_FIELD"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "MFS_CASHOUT",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 100,
+        "agent_id": null,
+        "geo": "Sylhet"
+      },
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "MISSING_FIELD"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": -5,
+        "rail": "NPSB",
+        "device_id": "D-c",
+        "geo": "Sylhet",
+        "counterparty": {
+          "account_id": "X-501",
+          "bank": "City Bank",
+          "name": "Store",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "INVALID_FIELD"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "MFS_CASHOUT",
+        "ts": "10-12-2026 22:05",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 100,
+        "agent_id": "AG-1",
+        "geo": "Sylhet"
+      },
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "INVALID_FIELD"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "MFS_CASHOUT",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-999",
+        "amount": 100,
+        "agent_id": "AG-1",
+        "geo": "Sylhet"
+      },
+      "wave": "seq",
+      "status": 400,
+      "body": {
+        "error": "UNKNOWN_ACCOUNT"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "MFS_CASHOUT",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 2000,
+        "agent_id": "AG-1",
+        "geo": "Sylhet"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 48000,
+        "explanation": "",
+        "facts": {}
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "MFS_CASHOUT",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 2000,
+        "agent_id": "AG-1",
+        "geo": "Sylhet"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 48000,
+        "explanation": "",
+        "facts": {}
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 2,
+        "type": "MFS_CASHOUT",
+        "ts": "2026-12-10T22:05:00+06:00",
+        "received_at": "2026-12-10T22:05:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 9999,
+        "agent_id": "AG-1",
+        "geo": "Sylhet"
+      },
+      "wave": "seq",
+      "status": 409,
+      "body": {
+        "error": "PAYLOAD_MISMATCH"
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 3,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:07:00+06:00",
+        "received_at": "2026-12-10T22:07:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 1000,
+        "rail": "NPSB",
+        "device_id": "D-c",
+        "geo": "Sylhet",
+        "counterparty": {
+          "account_id": "X-501",
+          "bank": "City Bank",
+          "name": "Store",
+          "first_seen": null
+        }
+      },
+      "wave": "ooo",
+      "block": 0,
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 47000,
+        "explanation": "",
+        "facts": {}
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 4,
+        "type": "BILL_PAY",
+        "ts": "2026-12-10T22:08:00+06:00",
+        "received_at": "2026-12-10T22:08:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 500,
+        "biller_category": "WATER"
+      },
+      "wave": "ooo",
+      "block": 0,
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 46500,
+        "explanation": "",
+        "facts": {}
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 6,
+        "type": "CARD_TXN",
+        "ts": "2026-12-10T22:12:00+06:00",
+        "received_at": "2026-12-10T22:12:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 1500,
+        "card_id": "K-9",
+        "merchant": {
+          "id": "M-7",
+          "category": "GROCERY",
+          "country": "BD"
+        },
+        "entry_mode": "POS"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 45000,
+        "explanation": "",
+        "facts": {}
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 5,
+        "type": "MFS_CASHOUT",
+        "ts": "2026-12-10T22:10:00+06:00",
+        "received_at": "2026-12-10T22:10:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 400,
+        "agent_id": "AG-1",
+        "geo": "Sylhet"
+      },
+      "wave": "seq",
+      "status": 409,
+      "body": {
+        "error": "STALE_SEQ"
+      },
+      "delay_ms": 4000
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 7,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:15:00+06:00",
+        "received_at": "2026-12-10T22:15:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 1000,
+        "rail": "NPSB",
+        "device_id": "D-c",
+        "geo": "Sylhet",
+        "counterparty": {
+          "account_id": "X-501",
+          "bank": "City Bank",
+          "name": "Store",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 44000,
+        "explanation": "",
+        "facts": {}
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 3,
+        "type": "TRANSFER",
+        "ts": "2026-12-10T22:07:00+06:00",
+        "received_at": "2026-12-10T22:07:00+06:00",
+        "customer": {
+          "id": "C-401",
+          "segment": "GENERAL",
+          "age_band": "46-59",
+          "account_age_days": 300,
+          "last_active_days": 7,
+          "avg_monthly_out": 20000,
+          "home_geo": "Sylhet"
+        },
+        "account_id": "A-401",
+        "amount": 1000,
+        "rail": "NPSB",
+        "device_id": "D-c",
+        "geo": "Sylhet",
+        "counterparty": {
+          "account_id": "X-501",
+          "bank": "City Bank",
+          "name": "Store",
+          "first_seen": null
+        }
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "APPROVE",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": [],
+        "balance_after": 47000,
+        "explanation": "",
+        "facts": {}
+      }
+    },
+    {
+      "event": {
+        "session_id": "S-C3",
+        "seq": 8,
+        "type": "SESSION_END",
+        "ts": "2026-12-10T22:20:00+06:00",
+        "received_at": "2026-12-10T22:20:00+06:00"
+      },
+      "wave": "seq",
+      "status": 200,
+      "body": {
+        "decision": "ACK",
+        "reason_codes": [
+          "NONE"
+        ],
+        "matched_rules": [],
+        "actions": []
+      }
+    }
+  ]
+}
