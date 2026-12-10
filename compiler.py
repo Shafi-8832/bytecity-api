@@ -48,8 +48,10 @@ API_BASE = os.environ.get(
     "GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta"
 )
 #: Total wall-clock budget for a compilation, well inside the 8 s per request.
-BUDGET_SECONDS = float(os.environ.get("COMPILE_BUDGET_S", "6.5"))
+BUDGET_SECONDS = float(os.environ.get("COMPILE_BUDGET_S", "6.0"))
 MAX_ATTEMPTS = 3  # the first try plus two retries, per model
+#: Backoff before retrying a 429 or a 5xx: short, so it fits in the budget.
+BACKOFF_SECONDS = 0.25
 #: Thinking has to be off: with it on, a ruleset takes longer than the 8 s a
 #: request has.
 THINKING_BUDGET = int(os.environ.get("GEMINI_THINKING_BUDGET", "0"))
@@ -262,7 +264,12 @@ async def _ask_gemini(client, api_key, prompt, model, deadline):
 
 
 _client = None
-_cache = {}
+#: Whole rulesets we have already translated, by the text of all their rules.
+_ruleset_cache = {}
+#: Single rules, by their text alone.  A rule's text never mentions its own id,
+#: so the same sentence always compiles to the same condition and outcome, and a
+#: rule the desk repeats on another night never reaches the API again.
+_rule_cache = {}
 _in_flight = {}
 
 
@@ -283,13 +290,23 @@ async def aclose():
         _client = None
 
 
+def _digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
 def _cache_key(rules):
-    canonical = json.dumps(
-        [[rule["id"], rule["text"]] for rule in rules],
-        ensure_ascii=False,
-        sort_keys=True,
+    """The identity of a set of rules: their ids and their texts."""
+    return _digest(
+        json.dumps(
+            [[rule["id"], rule["text"]] for rule in rules],
+            ensure_ascii=False,
+            sort_keys=True,
+        )
     )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _text_key(text):
+    return _digest(text)
 
 
 async def _translate(rules, deadline):
@@ -325,7 +342,12 @@ async def _translate(rules, deadline):
             except (httpx.HTTPError, asyncio.TimeoutError) as exc:
                 last = exc
                 log.warning("%s attempt %d transport error: %r", model, attempt + 1, exc)
-            pause = min(0.25 * (attempt + 1), max(0.0, deadline - time.monotonic()))
+            if attempt + 1 >= MAX_ATTEMPTS:
+                break
+            pause = min(
+                BACKOFF_SECONDS * (attempt + 1),
+                max(0.0, deadline - time.monotonic()),
+            )
             if pause > 0:
                 await asyncio.sleep(pause)
 
@@ -356,8 +378,40 @@ async def warm_up():
     log.error("no usable Gemini model found during warm-up")
 
 
+async def _compile_pending(pending, deadline):
+    """Translate the rules whose text we have not seen, filling the rule cache.
+
+    Concurrent requests for the same set of rules share one call.
+    """
+    key = _cache_key(pending)
+    task = _in_flight.get(key)
+    mine = task is None
+    if mine:
+        task = asyncio.ensure_future(_translate(pending, deadline))
+        _in_flight[key] = task
+    try:
+        by_id = await asyncio.shield(task)
+    finally:
+        if mine:
+            _in_flight.pop(key, None)
+
+    for rule in pending:
+        entry = by_id.get(rule["id"])
+        if entry is not None:
+            _rule_cache[_text_key(rule["text"])] = {
+                "when": entry["when"],
+                "then": entry["then"],
+                "stop": entry["stop"],
+            }
+
+
 async def compile_ruleset(raw, budget=None):
     """Compile a raw ruleset into a :class:`Ruleset`.
+
+    Two caches sit in front of the API: the whole ruleset by the text of all
+    its rules, and each rule by its own text.  So a ruleset seen before costs
+    nothing, and a ruleset that only adds one new rule to familiar ones sends
+    just that rule.
 
     *budget* is how many seconds the translation may take; it is bounded by the
     8 s this request has in total.  Raises :class:`CompilationError` if the
@@ -372,23 +426,33 @@ async def compile_ruleset(raw, budget=None):
 
     compiled = {}
     if enabled:
-        key = _cache_key(enabled)
-        cached = _cache.get(key)
-        if cached is None:
-            task = _in_flight.get(key)
-            if task is None:
-                allowance = BUDGET_SECONDS if budget is None else min(budget, BUDGET_SECONDS)
-                deadline = time.monotonic() + allowance
-                task = asyncio.create_task(_translate(enabled, deadline))
-                _in_flight[key] = task
-                try:
-                    cached = await task
-                    _cache[key] = cached
-                finally:
-                    _in_flight.pop(key, None)
-            else:
-                cached = await asyncio.shield(task)
-        compiled = cached
+        ruleset_key = _cache_key(enabled)
+        compiled = _ruleset_cache.get(ruleset_key)
+        if compiled is None:
+            # Only the rules whose text we have never compiled need the model,
+            # and a text repeated inside one ruleset is sent once.
+            pending = []
+            asked = set()
+            for rule in enabled:
+                text_key = _text_key(rule["text"])
+                if text_key in _rule_cache or text_key in asked:
+                    continue
+                asked.add(text_key)
+                pending.append(rule)
+
+            if pending:
+                allowance = (
+                    BUDGET_SECONDS if budget is None else min(budget, BUDGET_SECONDS)
+                )
+                await _compile_pending(pending, time.monotonic() + allowance)
+
+            compiled = {}
+            for rule in enabled:
+                entry = _rule_cache.get(_text_key(rule["text"]))
+                if entry is None:  # pragma: no cover - _translate would have raised
+                    raise CompilationError("rule %r was not translated" % rule["id"])
+                compiled[rule["id"]] = dict(entry, id=rule["id"])
+            _ruleset_cache[ruleset_key] = compiled
 
     rules = []
     for rule in enabled:

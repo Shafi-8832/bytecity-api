@@ -36,8 +36,9 @@ curl localhost:8000/health
 ## Test
 
 ```bash
-.venv/bin/python test_core.py     # 123 offline checks, no network, no API key
-.venv/bin/python test_night0.py   # replays Night 0 against a running service
+.venv/bin/python test_core.py      # 123 offline checks, no network, no API key
+.venv/bin/python test_compiler.py  #  35 offline checks on the compiler
+.venv/bin/python test_night0.py    # replays Night 0 against a running service
 ```
 
 `test_night0.py` sends every delivery of `problem/Night_Watch_Night_0.json` in
@@ -69,6 +70,12 @@ idempotency, the ledger and the pipeline, hold capacity, freezes, analyst
 verdicts, rule order, the whole feature table and every operator — without
 spending API calls.
 
+`test_compiler.py` replaces Gemini with an httpx mock transport and checks the
+compiler itself: that a 429 and a 5xx are retried with a growing but short
+backoff, that a model which is down everywhere still gives up inside the
+compile budget (and inside a tighter budget when one is passed), and that the
+caches keep familiar rule texts away from the API.
+
 ## Tech stack
 
 - **Python 3** with **FastAPI** and **uvicorn** (one worker, in-memory state).
@@ -89,7 +96,7 @@ spending API calls.
 | `session.py` | per-night state: ordering, the ledger, the decision pipeline |
 | `facts.py` | every event field, built-in fact and feature of Rule Language 2 |
 | `ruleengine.py` | the compiled-rule evaluator and the operators |
-| `compiler.py` | the Gemini rule compiler, its cache and its retries |
+| `compiler.py` | the Gemini rule compiler, its two caches and its retries |
 | `prompt.py` | the keyword table, the conventions and the worked example |
 | `eventspec.py`, `errors.py`, `timeutil.py` | event types, error codes, Dhaka time |
 
@@ -131,13 +138,27 @@ whether an empty window gives 0 or nothing at all.
 **The compiler.** `SESSION_START` and `RULES_UPDATE` translate their whole
 ruleset in a single Gemini call whose prompt carries the target language, the
 operator table, the full keyword table, the conventions of Rule Language 1.7 and
-the worked example from 1.7. The result is cached by the text of the rules, and
-two nights that share a ruleset share one call. Compilation starts the moment
-the request arrives rather than when the event takes its turn, so waiting for
-earlier seqs never eats into the budget. The output is validated; a ruleset that
-cannot be translated is `422 COMPILATION_FAILED`, which takes its seq's turn —
-after a failed `SESSION_START` the night runs on the ruleset's default, and
-after a failed `RULES_UPDATE` the previous ruleset stays in force.
+the worked example from 1.7. Compilation starts the moment the request arrives
+rather than when the event takes its turn, so waiting for earlier seqs never
+eats into the budget. The output is validated; a ruleset that cannot be
+translated is `422 COMPILATION_FAILED`, which takes its seq's turn — after a
+failed `SESSION_START` the night runs on the ruleset's default, and after a
+failed `RULES_UPDATE` the previous ruleset stays in force.
+
+**Two caches** sit in front of the API. One holds whole rulesets, by the text of
+all their rules. The other holds single rules, by their own text: a rule's text
+never mentions its own id, so the same sentence always means the same condition
+and outcome, and the desk repeating a rule on a later night — or saying it again
+under a new id, or using it in a ruleset that only adds one new rule — costs
+nothing. A ruleset only sends the model the texts it has never seen, a text
+repeated inside one ruleset is sent once, and several nights starting on the
+same ruleset at the same moment share one call.
+
+**Retries.** A 429 or a 5xx is retried after 0.25 s, then 0.5 s, up to three
+attempts per model, and then the chain moves to the next model. Every attempt
+is checked against a 6-second total compile budget (`COMPILE_BUDGET_S`) and each
+request's own timeout is whatever is left of it, so a Gemini outage costs the
+night one `422` rather than the 8-second limit.
 
 Both Night 0 rulesets compile to exactly the JSON printed in Rule Language 1.7,
 in about 2 seconds each.
@@ -166,7 +187,7 @@ a mismatch would turn ordinary duplicates into 409s.
 | --- | --- | --- |
 | `GEMINI_API_KEY` | — | required; without it every ruleset fails to compile |
 | `GEMINI_MODEL` | the chain above | force one model |
-| `COMPILE_BUDGET_S` | `6.5` | wall clock a translation may take |
+| `COMPILE_BUDGET_S` | `6.0` | total wall clock a translation may take, retries included |
 | `REQUEST_BUDGET_S` | `7.2` | the budget a request works to, inside the 8 s limit |
 | `GEMINI_THINKING_BUDGET` | `0` | thinking tokens for the compiler |
 | `LOG_LEVEL` | `INFO` | log level |
